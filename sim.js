@@ -52,6 +52,7 @@ const Sim = (() => {
     flaska: { say: v => `${nm(v.a)} hittade en flaskpost: ”${v.tx}”`, juice: 9, val: () => 0 },
     sams: { say: v => `${nm(v.a)} och ${nm(v.b)} har blivit sams`, juice: 5, val: () => 3 },
     hemlig: { say: v => `${nm(v.a)} ${v.tx}`, juice: 10, val: v => v.n },
+    sagt: { say: v => `det sägs att ${v.tx}`, juice: 8, val: v => v.n },      // något spelaren har berättat
     grund: { say: v => v.a === 'torsten' ? 'Torsten hade bara sig själv att skylla när båten gick på grund' : `det var ${gen(nm(v.a))} fel att Torstens båt gick på grund`, juice: 7, val: () => -8 },
   };
   const say = (k, v) => cap(KINDS[k].say(v));
@@ -155,7 +156,11 @@ const Sim = (() => {
     if (f.k === 'skepp') o.push(() => (w.n = v.n + between(1, 4), 'mindes fel last'));
     if (K.pl) o.push(() => (w.pl = pick(['torg', 'fyr', 'skog', 'strand', 'brygga'].filter(x => x !== v.pl)), 'mindes fel plats'));
     if (f.k === 'flaska') o.push(() => (w.tx = twistText(v.tx), 'citerade fel'));
-    if (v.a && !/hemlig|flaska|sams|storm|fisk/.test(f.k)) {
+    if (f.k === 'sagt') o.push(() => {
+      w.tx = twistText(v.tx); const who = IDS.filter(i => w.tx.includes(PEOPLE[i].name));
+      if (who.length && !who.includes(v.a)) w.a = who[0];
+      return 'återgav det fel'; });
+    if (v.a && !/hemlig|sagt|flaska|sams|storm|fisk/.test(f.k)) {
       const foe = others(teller, listener, v.a, v.b).sort((x, y) => like(teller, x) - like(teller, y))[0];
       if (foe && KINDS[f.k].val(v) < 0 && like(teller, foe) < like(teller, v.a) - 10) o.push(() => (w.a = foe, 'bytte ut den skyldige'));
     }
@@ -196,7 +201,7 @@ const Sim = (() => {
       if (!same(had.v, v)) {
         if (v.a === b && KINDS[f.k].val(v) < 0) { nudge(b, a, -7); S.p[b].mood -= 12; reply = 'Det är ju inte sant!'; }
         else reply = 'Så gick det inte alls till.';
-        if (had.c > k.c && chance(.55 + like(a, b) / 250)) { believe(a, f, had.v, had.c * .9, b, had.hop + 1); log(f, b, a, had.v, 'rättade'); }
+        if (had.c > k.c && !(had.v.a === a && f.v.a !== a) && chance(.55 + like(a, b) / 250)) { believe(a, f, had.v, had.c * .9, b, had.hop + 1); log(f, b, a, had.v, 'rättade'); }
       } else reply = 'Ja, jag har hört det.';
     } else {
       if (had && f.k === 'grund' && had.v.a !== v.a) reply = 'Då har jag skyllt på fel person hela tiden …';
@@ -335,10 +340,12 @@ const Sim = (() => {
     fyrljus: ['Fyren har stått släckt sedan olyckan. Någon måste ha gjort det.'], storm: ['Skadorna uppges vara omfattande.', 'Föremålet är nu havets.'],
     hjalp: ['Gott grannskap lever, åtminstone på dagtid.', 'Det bjöds på kaffe efteråt.'], skepp: ['Köbildning rådde på bryggan.', 'Kaptenen frågade vilken ö detta var.'],
     flaska: ['Avsändaren är okänd. Teorierna är många.'], sams: ['Hur länge det håller återstår att se.', 'Redaktionen beklagar förlusten av nyhetsstoff.'],
+    sagt: ['Källan är inte från ön.', 'Främlingen gav ett trovärdigt intryck, på avstånd.', 'Tidningen har inte hittat något som motsäger det, och har inte heller letat.'],
     hemlig: ['Uppgiften har länge varit känd av alla utom läsarna.', 'Det förklarar en hel del.'], grund: ['Ärendet får därmed anses avgjort av denna tidning.', 'Tre veckor av tystnad är över.'] };
   function article(k, f, v, i) {
     const a = v.a, r = a && a !== 'vera' ? like('vera', a) : 0, bits = [WHY[f.k][(day() + i) % WHY[f.k].length]];
     if (k.src === null) bits.unshift('Redaktionen var själv på plats.');
+    else if (k.src === 'du') bits.unshift('Det berättar en främling för tidningen.');
     else if (k.src === a) bits.unshift(`Det säger ${nm(a)} själv.`);
     else if (k.hop > 1) bits.unshift(`Uppgiften kommer från ${nm(k.src)}, som i sin tur har den från säker källa.`);
     else if (k.src) bits.unshift(`Det berättar ${nm(k.src)} för tidningen.`);
@@ -440,6 +447,27 @@ const Sim = (() => {
     },
     storm() { S.storm = S.t + 360; S.stormHit = S.t + 180; S.fog = 0; for (const id of IDS) if (!asleepHour(id)) go(id, 'handel', 'skydd', 60); },
   };
+  // ---------- samtal med spelaren ----------
+  const guest = {
+    trust: id => S.p[id].trust ?? 20,
+    warm(id, d) { S.p[id].trust = clamp(guest.trust(id) + d, 0, 100); S.p[id].mood = clamp(S.p[id].mood + d, -100, 100); },
+    hold(id, mins = 25) { const p = S.p[id]; if (sleeping(p)) return false; p.talk = Math.max(p.talk, S.t + mins); p.with = null; S.say = S.say.filter(s => s.w !== id); return true; },
+    speak(id, tx) { S.say = S.say.filter(s => s.w !== id); S.say.push({ w: id, tx, from: S.t, to: S.t + 22 }); },
+    // Spelaren påstår något. Den som tror på det för det vidare som vilket rykte som helst.
+    hear(id, { a = null, tx, n = 0, c = .6 }) {
+      tx = String(tx || '').trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '').slice(0, 90);
+      if (!tx || a === id || c < .3) return null;
+      const v = { a: IDS.includes(a) ? a : null, tx, n: clamp(Math.round(n) || 0, -14, 14), lv: 0 };
+      const f = { id: S.next++, k: 'sagt', v, t: S.t, log: [] }; S.facts.push(f);
+      believe(id, f, v, clamp(c, .3, .95), 'du', 1); log(f, 'du', id, v, null); S.ver++; return f;
+    },
+    // Spelaren säger vems fel det var att båten gick på grund.
+    blame(id, a, c) {
+      const f = S.facts.find(f => f.k === 'grund'), had = S.p[id].know[f?.id];
+      if (!f || !IDS.includes(a) || a === id || id === 'ingrid' || had && had.v.a === a || c < (had ? had.c * .8 : .3)) return false;
+      const v = { a, lv: 0 }; believe(id, f, v, clamp(c, .3, .9), 'du', 1); log(f, 'du', id, v, same(v, f.v) ? null : 'pekade ut fel person'); S.ver++; return true;
+    },
+  };
   const ready = n => (S.cool[n] ?? 0) <= S.t && !(n === 'flaska' && S.bottle) && !(n === 'fyr' && hour() > 5 && hour() < 19);
   function use(n, arg) { if (!ready(n) || powers[n](arg) === false) return false; S.cool[n] = S.t + 720; S.ver++; return true; }
 
@@ -457,7 +485,7 @@ const Sim = (() => {
     for (const id of IDS) if (PEOPLE[id].secret) { const s = { id: S.next++, k: 'hemlig', v: { a: id, tx: PEOPLE[id].secret, n: PEOPLE[id].sval, lv: 0 }, t: 0, log: [] }; S.facts.push(s); believe(id, s, s.v, 1, null, 0); }
     return S;
   }
-  return { PEOPLE, IDS, NODES, EDGES, PLACES, ACT, KINDS, create, step, use, ready, hour, day, say, same, nm, gen, sleeping, byId, twistText,
+  return { PEOPLE, IDS, NODES, EDGES, PLACES, ACT, KINDS, create, step, use, ready, hour, day, say, same, nm, gen, sleeping, byId, twistText, guest,
     load: s => { S = s; return S; }, get S() { return S; } };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

@@ -4,7 +4,7 @@
   const AWAY = 12, MAXAWAY = 14 * 1440;                                              // borta: ett dygn på ön per två timmar
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let S, speed = 1, frac = 0, last = 0, tab = 'tidning', sel = null, rumor = null, issue = null, reveal = false, away = '', sure = false, skip = 0, html = '';
+  let S, speed = 1, frac = 0, last = 0, tab = 'tidning', sel = null, rumor = null, issue = null, reveal = false, away = '', sure = false, skip = 0, busy = '', html = '';
 
   const ICON = {
     flaska: '<path d="M10 2h4v5l2 3v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10l2-3z" fill="#3f8f5b"/><path d="M10 12h4v7h-4z" fill="#fff"/>',
@@ -17,11 +17,12 @@
 
   const pad = n => String(Math.floor(n)).padStart(2, '0'), clock = t => pad(Sim.hour(t)) + ':' + pad(t % 60);
   const when = t => t < 0 ? 'för länge sedan' : `dag ${Sim.day(t)}, kl. ${clock(t)}`;
-  const who = id => id === 'tidning' ? 'Holmbladet' : Sim.nm(id);
+  const who = id => id === 'du' ? 'Du' : id === 'tidning' ? 'Holmbladet' : Sim.nm(id);
   const WEEK = ['måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag', 'söndag'];
 
   // ---------- sparning och frånvaro ----------
   const pack = () => ({ at: Date.now(), S, speed, tab });
+  const state = () => ({ ...pack(), sel, draft: $('ci').value });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pack())); } catch {} };
   function run(n) { for (let i = 0; i < n; i++) Sim.step(); frac = 0; }
   function catchUp(ms) {
@@ -38,18 +39,18 @@
   function paper() {
     const list = S.papers, i = issue === null ? list.length - 1 : list.findIndex(p => p.day === issue), p = list[i < 0 ? list.length - 1 : i];
     if (!p) return '<p>Första numret kommer i morgon bitti.</p>';
-    const t = a => reveal ? `<p class="truth${a.ok ? ' ok' : ''}">${a.ok ? 'Det stämmer.' : 'Egentligen: ' + esc(a.truth) + '.'}</p>` : '';
+    const t = a => reveal ? `<p class="truth${a.ok ? ' ok' : ''}">${a.ok ? (/^Det sägs att/.test(a.truth) ? 'Så sa du faktiskt.' : 'Det stämmer.') : /^Det sägs att/.test(a.truth) ? 'Du sa: ' + esc(a.truth.slice(13)) + '.' : 'Egentligen: ' + esc(a.truth) + '.'}</p>` : '';
     const at = list.indexOf(p);
     return `${away ? `<p class="truth">${away}</p>` : ''}<div class="mast"><b>Holmbladet</b><small>Dag ${p.day}, ${WEEK[(p.day - 1) % 7]}. Redaktör: Vera.</small></div>
       <div class="nav"><button class="b" id="prev" aria-label="Föregående nummer" ${at < 1 ? 'disabled' : ''}>‹</button><button class="b ${reveal ? 'on' : ''}" id="rev" aria-pressed="${reveal}">Vad hände egentligen?</button><button class="b" id="next" aria-label="Nästa nummer" ${at > list.length - 2 ? 'disabled' : ''}>›</button></div>
-      ${p.items.length ? p.items.map(a => `<article><h2>${esc(a.h)}</h2><p>${esc(a.body)}</p>${t(a)}</article>`).join('') : '<article><h2>Inget hände</h2><p>Redaktionen beklagar. Vi hoppas på bättre i morgon.</p></article>'}
+      ${p.items.length ? p.items.map((a, i) => `<article><h2>${esc(a.h)}</h2><p>${esc(a.body)}</p>${a.long ? `<div class="long">${esc(a.long)}</div>` : !i && Voice.on ? `<button class="b" id="rep" ${busy ? 'disabled' : ''}>${busy === 'rep' ? 'Vera skriver …' : 'Be Vera skriva hela reportaget'}</button>` : ''}${t(a)}</article>`).join('') : '<article><h2>Inget hände</h2><p>Redaktionen beklagar. Vi hoppas på bättre i morgon.</p></article>'}
       ${p.fix ? `<article><h3>Rättelse</h3><p>Vi skrev tidigare: ”${esc(p.fix.old)}”. Rätt ska vara: ”${esc(p.fix.h)}”.</p>${t(p.fix)}</article>` : ''}
       <h3>Vädret</h3><p>${esc(p.sky)}</p><h3>Insändare</h3><p>${esc(p.letter)}</p>`;
   }
   function rumors() {
     if (rumor !== null) {
       const f = Sim.byId(rumor); if (!f) { rumor = null; return rumors(); }
-      return `<button class="b" id="back">‹ Alla rykten</button><h3>Det här hände</h3><h2>${esc(Sim.say(f.k, f.v))}</h2><p class="sm">${when(f.t)}${f.k === 'fyrljus' ? '. Det var du.' : ''}</p>
+      return `<button class="b" id="back">‹ Alla rykten</button><h3>${f.k === 'sagt' ? 'Det här berättade du' : 'Det här hände'}</h3><h2>${esc(f.k === 'sagt' ? cap(f.v.tx) : Sim.say(f.k, f.v))}</h2><p class="sm">${when(f.t)}${f.k === 'fyrljus' ? '. Det var du.' : ''}</p>
         <h3>Så gick det vidare</h3>${f.log.length ? `<ol class="chain">${f.log.map(l => `<li class="${l.ch ? 'ch' : ''}"><small>${l.a ? esc(who(l.a)) + (l.b ? ' till ' + esc(who(l.b)) : ' till hela ön') : esc(who(l.b))}, ${when(l.t)}${l.ch ? `. <em>${cap(l.ch)}</em>` : ''}</small>${esc(l.tx)}</li>`).join('')}</ol>` : '<p>Ingen har berättat det vidare än.</p>'}
         <h3>Vad de tror nu</h3>${Sim.IDS.map(id => { const k = S.p[id].know[f.id]; return `<div class="know"><small>${Sim.nm(id)}</small>${k ? esc(Sim.say(f.k, k.v)) : 'Vet ingenting'}</div>`; }).join('')}`;
     }
@@ -60,17 +61,24 @@
   const cap = s => s[0].toUpperCase() + s.slice(1);
   const feel = r => r < -50 ? 'avskyr' : r < -18 ? 'misstror' : r < 15 ? 'neutral' : r < 45 ? 'gillar' : r < 75 ? 'vän' : 'nära vän';
   const moodW = m => m < -35 ? 'På uruselt humör' : m < -10 ? 'Lite sur' : m < 15 ? 'Lugn' : m < 40 ? 'Glad' : 'Strålande glad';
-  const doing = id => { const p = S.p[id]; return p.talk > S.t ? 'pratar med ' + Sim.nm(p.with) : (p.path.length && p.act.id !== 'vandrar' ? p.act.id === 'sover' ? 'går hem för att sova' : 'är på väg ' + ({ hav: 'ut med båten', skog: 'till skogen', torg: 'till torget', strand: 'till stranden', brygga: 'till bryggan', fyr: 'till fyren', bageri: 'till bageriet', handel: 'till handelsboden', redaktion: 'till redaktionen', sjobod: 'till sjöboden' })[p.act.place] : Sim.ACT[p.act.id]); };
+  const doing = id => { const p = S.p[id]; return p.talk > S.t ? 'pratar med ' + (p.with ? Sim.nm(p.with) : 'dig') : (p.path.length && p.act.id !== 'vandrar' ? p.act.id === 'sover' ? 'går hem för att sova' : 'är på väg ' + ({ hav: 'ut med båten', skog: 'till skogen', torg: 'till torget', strand: 'till stranden', brygga: 'till bryggan', fyr: 'till fyren', bageri: 'till bageriet', handel: 'till handelsboden', redaktion: 'till redaktionen', sjobod: 'till sjöboden' })[p.act.place] : Sim.ACT[p.act.id]); };
+  const trustW = t => t < 12 ? 'Litar inte på dig' : t < 35 ? 'Avvaktande mot dig' : t < 60 ? 'Börjar gilla dig' : 'Anförtror sig åt dig';
+  function web() {
+    const at = Object.fromEntries(Sim.IDS.map((id, i) => { const a = i / 5 * Math.PI * 2 - Math.PI / 2; return [id, [180 + Math.cos(a) * 118, 118 + Math.sin(a) * 84]]; })), L = [];
+    Sim.IDS.forEach((a, i) => Sim.IDS.slice(i + 1).forEach(b => { const r = Math.round((S.p[a].rel[b] + S.p[b].rel[a]) / 10) * 5; if (Math.abs(r) >= 10) L.push(`<line x1="${at[a][0]}" y1="${at[a][1]}" x2="${at[b][0]}" y2="${at[b][1]}" stroke="${r < 0 ? '#a93424' : '#2f8f86'}" stroke-width="${1.5 + Math.abs(r) / 11}" stroke-linecap="round"/>`); }));
+    return `<svg id="web" viewBox="0 0 360 240" role="img" aria-label="Relationerna mellan de fem invånarna">${L.join('')}${Sim.IDS.map(id => `<circle cx="${at[id][0]}" cy="${at[id][1]}" r="13" fill="${Render.LOOK[id].coat}" stroke="#f3f5f2" stroke-width="4"/><text x="${at[id][0]}" y="${at[id][1] + (at[id][1] < 60 ? -19 : 31)}">${Sim.nm(id)}</text>`).join('')}</svg>`;
+  }
   function folk() {
     if (sel) {
       const p = S.p[sel], q = Sim.PEOPLE[sel], n = q.name;
       const ks = Object.values(p.know).map(k => ({ k, f: Sim.byId(k.f) })).filter(x => x.f && !(x.f.k === 'hemlig' && x.k.v.a === sel)).sort((a, b) => b.k.t - a.k.t).slice(0, 10);
       const sec = q.secret ? `${n} ${q.secret}.` : (Sim.byId(1) ? `${n} somnade på sitt pass den natt båten gick på grund. Fyren var släckt.` : '');
-      return `<button class="b" id="back">‹ Alla invånare</button><div class="who" style="border:0"><canvas data-w="${sel}" width="156" height="186"></canvas><span><b>${n}, ${q.job}</b>${moodW(p.mood)}, ${doing(sel)}</span></div>
+      return `<button class="b" id="back">‹ Alla invånare</button><div class="who" style="border:0"><canvas data-w="${sel}" width="156" height="186"></canvas><span><b>${n}, ${q.job}</b>${moodW(p.mood)}, ${doing(sel)}. ${trustW(Sim.guest.trust(sel))}.</span></div>
+        ${(p.chat || []).length ? `<div class="chat">${p.chat.slice(-6).map(m => `<div class="${m.by}">${esc(m.tx)}</div>`).join('')}${busy === sel ? '<div>…</div>' : ''}</div>` : ''}
         <h3>Hemlighet</h3><p>${esc(sec)}</p><h3>Vad ${n} tycker om de andra</h3>${Object.entries(p.rel).map(([o, r]) => `<div class="rel"><span>${Sim.nm(o)}</span><span class="bar"><i style="left:${r < 0 ? 50 + r / 2 : 50}%;width:${Math.abs(r / 2)}%;background:${r < 0 ? 'var(--red)' : '#2f8f86'}"></i></span><span>${feel(r)}</span></div>`).join('')}
-        <h3>Vad ${n} tror</h3>${ks.map(({ k, f }) => `<div class="know">${esc(Sim.say(f.k, k.v))}<small>${k.src ? 'Hörde det av ' + who(k.src) : k.c === 1 ? 'Var med' : 'Egen slutsats'}. ${Sim.same(k.v, f.v) ? 'Det stämmer.' : 'Det stämmer inte.'}</small></div>`).join('')}`;
+        <h3>Vad ${n} tror</h3>${ks.map(({ k, f }) => `<div class="know">${esc(Sim.say(f.k, k.v))}<small>${k.src ? 'Hörde det av ' + (k.src === 'du' ? 'dig' : who(k.src)) : k.c === 1 ? 'Var med' : 'Egen slutsats'}. ${f.k === 'sagt' ? (Sim.same(k.v, f.v) ? 'Så sa du.' : 'Så sa du inte.') : Sim.same(k.v, f.v) ? 'Det stämmer.' : 'Det stämmer inte.'}</small></div>`).join('')}`;
     }
-    return `<h2>Fem personer, noll hemligheter</h2><p class="sm">Du ser det de inte berättar för varandra. Du kan också klicka på någon på ön.</p>${Sim.IDS.map(id => `<button class="who" data-p="${id}"><canvas data-w="${id}" width="156" height="186"></canvas><span><b>${Sim.nm(id)}, ${Sim.PEOPLE[id].job}</b><span class="sm">${moodW(S.p[id].mood)}, ${doing(id)}</span></span></button>`).join('')}`;
+    return `<h2>Vem står på vems sida?</h2>${web()}<p class="sm">Grönt är vänskap, rött är agg. Välj någon för att prata, här eller direkt på ön.</p>${Sim.IDS.map(id => `<button class="who" data-p="${id}"><canvas data-w="${id}" width="156" height="186"></canvas><span><b>${Sim.nm(id)}, ${Sim.PEOPLE[id].job}</b><span class="sm">${moodW(S.p[id].mood)}, ${doing(id)}</span></span></button>`).join('')}`;
   }
   function panel(top) {
     const h = { tidning: paper, rykten: rumors, folk }[tab]();
@@ -82,6 +90,12 @@
       $('panel').querySelectorAll('canvas').forEach(c => Render.person(c.getContext('2d'), c.dataset.w, 78, 174, 128, { mood: S.p[c.dataset.w].mood }));
     }
     if (top) $('panel').scrollTop = 0;
+    const on = tab === 'folk' && sel; $('talk').hidden = !on;
+    if (on) {
+      const zz = Sim.sleeping(S.p[sel]), n = Sim.nm(sel); $('cf').hidden = !Voice.on; $('ci').placeholder = zz ? n + ' sover' : `Säg något till ${n}`;
+      const a = Voice.ASKS.map((q, i) => `<button type="button" data-q="${i}" ${zz || busy ? 'disabled' : ''}>${q}</button>`).join(''); if ($('asks').innerHTML !== a) $('asks').innerHTML = a;
+      $('cb').disabled = zz || !!busy;
+    }
   }
   function hud() {
     const h = Sim.hour(); $('clock').innerHTML = `<b>${clock(S.t)}</b>Dag ${Sim.day()}, ${WEEK[(Sim.day() - 1) % 7]}`;
@@ -108,6 +122,29 @@
     const now = new Set(S.say.filter(s => s.from <= S.t).map(s => s.w + s.from)); for (const k of now) if (!spoke.has(k)) { const w = k.replace(/\d+/, ''); [0, 110, 230].forEach((d, i) => setTimeout(() => ping(VOICE[w] * [1, 1.19, .94][i], .22, .045, 'triangle'), d)); } spoke = now;
   }
 
+  // ---------- samtal ----------
+  async function talk(tx, q) {
+    const id = sel, p = S.p[id], isle = S; if (busy || !id || !Sim.guest.hold(id, 45)) return;
+    const say = (by, t) => { p.chat = [...(p.chat || []), { by, tx: t }].slice(-14); };
+    if (!speed) speed = 1;
+    const end = () => { if (tab === 'folk' && sel === id) $('panel').querySelector('.chat')?.lastElementChild.scrollIntoView({ block: 'nearest' }); };
+    say('me', tx); busy = id; panel(); end();
+    const r = await Voice.reply(id, tx, q);
+    busy = ''; if (S !== isle) return panel();               // ön byttes ut medan vi väntade
+    say('them', r.svar); if (Sim.guest.hold(id, 25)) Sim.guest.speak(id, r.svar.length > 90 ? r.svar.slice(0, r.svar.lastIndexOf(' ', 88)) + ' …' : r.svar);
+    Sim.guest.warm(id, r.ton);
+    if (r.skyldig && Sim.guest.blame(id, r.skyldig, r.tro)) say('sys', `${Sim.nm(id)} tror nu att det var ${Sim.gen(Sim.nm(r.skyldig))} fel att båten gick på grund.`);
+    else if (r.rykte && Sim.guest.hear(id, { ...r.rykte, c: r.tro })) say('sys', `${Sim.nm(id)} tror på det. Följ det under Rykten.`);
+    if (r.fel) say('sys', r.fel);
+    save(); panel(); end();
+  }
+  async function report() {
+    const p = issue === null ? S.papers.at(-1) : S.papers.find(x => x.day === issue), a = p?.items[0]; if (!a || busy) return;
+    busy = 'rep'; panel(); const r = await Voice.report(a, p.day); busy = ''; if (r) a.long = r; else a.body += ' (Vera hann inte skriva mer. Försök igen om en stund.)'; save(); panel();
+  }
+  $('asks').onclick = e => { const b = e.target.closest('button'); if (b) talk(b.textContent, +b.dataset.q); };
+  $('cf').onsubmit = e => { e.preventDefault(); const t = $('ci').value.trim(); if (!t || busy || Sim.sleeping(S.p[sel])) return; $('ci').value = ''; talk(t, -1); };
+
   // ---------- händelser ----------
   const show = t => { tab = t; sure = false; panel(true); };
   for (const t of ['tidning', 'rykten', 'folk']) $('t-' + t).onclick = () => { if (tab === t) { rumor = sel = null; } show(t); };
@@ -115,6 +152,7 @@
     const b = e.target.closest('button'); if (!b) return; const list = S.papers.map(p => p.day), at = issue === null ? list.length - 1 : list.indexOf(issue);
     if (b.id === 'prev') issue = list[at - 1]; else if (b.id === 'next') issue = at + 1 >= list.length - 1 ? null : list[at + 1];
     else if (b.id === 'rev') { reveal = !reveal; return panel(); }
+    else if (b.id === 'rep') return report();
     else if (b.id === 'back') rumor = sel = null;
     else if (b.id === 'new') { if (!sure) { sure = true; return panel(); } fresh(); sure = false; save(); hud(); }
     else if (b.dataset.r) rumor = +b.dataset.r; else if (b.dataset.p) sel = b.dataset.p;
@@ -145,11 +183,11 @@
   }
   function start(d) {
     let o = d?.S ? d : null; if (!o) try { o = JSON.parse(localStorage.getItem(KEY)); } catch {}
-    if (o?.S?.v === 1) { S = Sim.load(o.S); speed = o.speed ?? 1; tab = o.tab || tab; if (speed) catchUp(Date.now() - o.at); } else fresh();
+    if (o?.S?.v === 1) { S = Sim.load(o.S); speed = o.speed ?? 1; tab = o.tab || tab; sel = o.sel || null; $('ci').value = o.draft || ''; if (speed) catchUp(Date.now() - o.at); } else fresh();
     Render.calm(calm.matches); calm.onchange = () => Render.calm(calm.matches);
     Render.init($('cv')); new ResizeObserver(() => Render.size()).observe($('stage'));
     hud(); panel(true); requestAnimationFrame(t => { last = t; seen = Date.now(); frame(t); });
   }
-  window.claude?.hot?.snapshot(pack);
+  window.claude?.hot?.snapshot(state);
   window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 }

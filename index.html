@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Skvallerholmen</title>
-<meta name="claude:search" content="En levande ö i webbläsaren där fem invånare minns, skvallrar och missförstår varandra. Man styr vädret, skickar flaskpost, tänder fyren och följer hur rykten förvrängs. Varje morgon kommer en partisk tidning. Illustrerad ö sedd snett uppifrån med dygn, dimma och storm. Simuleringsspel, gudsspel, ryktessimulator, liknar en liten sims-by.">
+<meta name="claude:search" content="En levande ö i webbläsaren där fem invånare minns, skvallrar och missförstår varandra. Man pratar med invånarna, sprider egna rykten, styr vädret, skickar flaskpost, tänder fyren och följer hur rykten förvrängs. Varje morgon kommer en partisk tidning. Illustrerad ö sedd snett uppifrån med dygn, dimma och storm. Simuleringsspel, gudsspel, ryktessimulator, liknar en liten sims-by.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&family=Gloock&display=swap">
 <style>
@@ -46,6 +46,11 @@ p{margin:0 0 8px}h3{font-size:16px;margin:20px 0 6px}
 .who{display:flex;width:100%;gap:12px;align-items:center;text-align:left;padding:9px 0;border-top:1px solid var(--line)}.who canvas{width:52px;height:62px;flex:none}.who b{display:block;font:400 20px/1.2 var(--head)}.who:hover b{text-decoration:underline}
 .rel{display:grid;grid-template-columns:68px 1fr 92px;gap:10px;align-items:center;margin:7px 0;font-size:15px}.bar{height:11px;background:#dbe2df;border-radius:6px;position:relative}.bar i{position:absolute;top:0;bottom:0;border-radius:6px}.bar::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
 .know{padding:7px 0;border-top:1px solid var(--line)}.know small{display:block;color:var(--mute);font-size:14px}
+.chat{display:grid;gap:7px;margin:12px 0 4px}.chat div{padding:8px 12px;border-radius:12px;max-width:88%;justify-self:start;background:#fff;border:1px solid var(--line);overflow-wrap:anywhere}.chat .me{justify-self:end;background:var(--sea);border-color:var(--sea);color:#fff}.chat .sys{background:none;border:0;padding:0 2px;font-size:14px;color:var(--red);font-weight:600;max-width:100%}
+#talk{background:#dfe6e3;padding:10px 16px 12px}#talk[hidden],#cf[hidden]{display:none}#cf{display:flex;gap:8px;margin-top:8px}#ci{flex:1;min-height:46px;border:2px solid var(--sea);border-radius:8px;padding:0 12px;background:#fff}
+#asks{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#asks button{flex:none;min-height:44px;padding:0 12px;border-radius:8px;background:#fff;font-size:15px;font-weight:500}#asks button:hover{background:var(--yellow)}#talk button:disabled{opacity:.45;cursor:default}
+#web{display:block;width:100%;height:auto;margin:4px 0 2px}#web text{font:600 15px "Familjen Grotesk",sans-serif;fill:var(--ink);text-anchor:middle}
+.long{white-space:pre-line;margin:10px 0}
 dialog{border:0;border-radius:14px;padding:22px;width:min(460px,calc(100vw - 32px));background:var(--paper);color:var(--ink)}dialog::backdrop{background:#0a3743b8}
 dialog input{width:100%;min-height:48px;padding:0 12px;border:2px solid var(--sea);border-radius:8px;background:#fff;margin:10px 0}
 .pre{display:grid;gap:6px;margin-bottom:14px}.pre button{text-align:left;min-height:44px;padding:8px 12px;border-radius:8px;background:#dfe6e3}.pre button:hover{background:#d0dad6}
@@ -69,6 +74,8 @@ dialog input{width:100%;min-height:48px;padding:0 12px;border:2px solid var(--se
 <aside id="side">
   <div id="tabs" role="tablist"><button role="tab" id="t-tidning">Tidningen</button><button role="tab" id="t-rykten">Rykten</button><button role="tab" id="t-folk">Invånare</button></div>
   <div id="panel" role="tabpanel" tabindex="-1"></div>
+  <div id="talk" hidden><div id="asks"></div>
+    <form id="cf"><input id="ci" maxlength="240" autocomplete="off" aria-label="Säg något"><button class="b go" id="cb">Säg</button></form></div>
 </aside>
 <dialog id="dlg" aria-labelledby="dh">
   <h2 id="dh">Vad ska det stå på lappen?</h2>
@@ -79,6 +86,7 @@ dialog input{width:100%;min-height:48px;padding:0 12px;border:2px solid var(--se
 </dialog>
 <script src="sim.js"></script>
 <script src="render.js"></script>
+<script src="voice.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
